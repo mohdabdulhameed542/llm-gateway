@@ -62,7 +62,7 @@ Stop the server with `kill "$gateway_pid"`.
 | `seed` | Signed 64-bit integer. |
 | `stream` | `false` or omitted. |
 
-OpenAI [deprecates `user`](https://developers.openai.com/api/reference/resources/chat) in favor of `safety_identifier` and `prompt_cache_key`, and `max_tokens` in favor of `max_completion_tokens`. Some models reject `n`; check the model's page before sending it. The guard scans `user` and `safety_identifier` like message text, then the gateway forwards every field as given, so pick values the upstream model accepts.
+OpenAI [deprecates `user`](https://developers.openai.com/api/reference/resources/chat) in favor of `safety_identifier` and `prompt_cache_key`, and `max_tokens` in favor of `max_completion_tokens`. Some models reject `n`; check the model's page before sending it. The guard scans `user` and `safety_identifier` like message text, then the gateway validates the supported fields, applies the guard (a redacted message is forwarded as a single text part) and forwards the accepted request. The upstream model must support the options sent.
 
 The optional fields from `max_tokens` through `seed` accept `null` as omission. Unknown fields return HTTP 400, including fields inside messages and text parts. Tool calls, tool-role messages, streaming, and media are unsupported.
 
@@ -82,7 +82,12 @@ An optional path can precede the chat endpoint. The gateway ignores trailing sla
 - The container runs as UID and GID 10001. Mount the config read-only at `/config/gateway.yaml`, pass the upstream key environment variables at runtime, and mount a writable volume at `/app/data` to persist spend and audit records. Build with `docker build -t llm-gateway .`. The container listens on all interfaces inside the container, so publish the port on loopback only unless a proxy in front handles access.
 
 ```bash
-docker run --rm -p 127.0.0.1:8000:8000   -v "$PWD/gateway.yaml:/config/gateway.yaml:ro"   -v llm-gateway-data:/app/data   -e UPSTREAM_SMALL_KEY -e UPSTREAM_LARGE_KEY   llm-gateway
+docker run --rm \
+  -p 127.0.0.1:8000:8000 \
+  -v "$PWD/gateway.yaml:/config/gateway.yaml:ro" \
+  -v llm-gateway-data:/app/data \
+  -e UPSTREAM_SMALL_KEY -e UPSTREAM_LARGE_KEY \
+  llm-gateway
 ```
 
 ## Design

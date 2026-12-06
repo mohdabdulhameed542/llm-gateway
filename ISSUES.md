@@ -8,16 +8,19 @@ Labels: `good first issue`, `enhancement`
 
 Done when tests cover three cases: every circuit open (not ready), one open and one closed (ready), and the all-open route after a successful probe (ready).
 
+While the single half-open probe is in flight, a second request to that upstream is not admitted; a test covers this state.
+
 ## Expose monthly spend to the caller
 
 Add an authenticated endpoint that returns the calling client's recorded spend, monthly limit, and UTC month. It must never return another client's numbers.
 
-- Labels: `good first issue`, `enhancement`
+Labels: `good first issue`, `enhancement`
+
 - Tests: two clients with different spend each see only their own figures.
 
 ## Add a dry-run mode to the guard
 
-**Labels:** `good first issue`, `security`
+Labels: `good first issue`, `security`
 
 Teams adding a new pattern want to see what it would catch before it blocks traffic. Add a per-pattern `mode: audit` option that records the finding in the audit log but lets the request through unchanged.
 
