@@ -84,10 +84,16 @@ class Router:
             failed = None
             try:
                 data = await complete(
-                    self.client, self.config.upstreams[name], self.keys[name], payload
+                    self.client,
+                    self.config.upstreams[name],
+                    self.keys[name],
+                    payload,
+                    self.config.max_upstream_response_bytes,
                 )
             except UpstreamError as error:
-                failed = error.status >= 500
+                if error.upstream_status is not None:
+                    event.upstream_error_statuses[name] = error.upstream_status
+                failed = error.breaker_failure
                 if not error.retry:
                     raise
                 last_error = error

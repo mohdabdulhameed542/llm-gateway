@@ -1,3 +1,5 @@
+from base64 import b64encode
+
 import pytest
 
 from llm_gateway.guard import Finding, GuardPolicy, luhn_valid, scan
@@ -7,6 +9,11 @@ from llm_gateway.guard import Finding, GuardPolicy, luhn_valid, scan
 def test_policy_can_block_or_redact_each_type(finding: Finding) -> None:
     key_label = " ".join(("PRIVATE", "KEY"))
     secret = "".join(("qT3x", "Z9aL", "0yP2", "s8Vr"))
+    basic = basic_credentials()
+    openai = "-".join(("sk", secret * 2))
+    github = "_".join(("ghp", "a7Z" * 12))
+    slack = "-".join(("xoxb", secret))
+    stripe = "_".join(("sk", "live", secret * 2))
     samples = {
         Finding.PRIVATE_KEY: (
             "\n".join(
@@ -27,6 +34,11 @@ def test_policy_can_block_or_redact_each_type(finding: Finding) -> None:
             "examplesig",
         ),
         Finding.BEARER_TOKEN: (" ".join(("Bearer", secret)), secret),
+        Finding.BASIC_AUTH: (f"Authorization: Basic {basic}", basic),
+        Finding.OPENAI_KEY: (openai, openai),
+        Finding.GITHUB_TOKEN: (github, github),
+        Finding.SLACK_TOKEN: (slack, slack),
+        Finding.STRIPE_KEY: (stripe, stripe),
         Finding.CONNECTION_STRING: (
             "".join(
                 ("db", "://", "account", ":", "demo-pass", "@", "storage.example.com")
@@ -46,6 +58,56 @@ def test_policy_can_block_or_redact_each_type(finding: Finding) -> None:
     assert redacted.findings[finding] == 1
     assert f"[REDACTED:{finding}]" in redacted.text
     assert sensitive_part not in redacted.text
+
+
+def basic_credentials() -> str:
+    return b64encode(b":".join((b"demo", b"sample"))).decode("ascii")
+
+
+@pytest.mark.parametrize(
+    ("finding", "fragments"),
+    [
+        (Finding.OPENAI_KEY, ("sk", "-", "Ab2_-" * 4)),
+        (Finding.OPENAI_KEY, ("sk", "-proj", "-", "Ab2_-" * 4)),
+        *(
+            (Finding.GITHUB_TOKEN, (name, "_", "a7Z" * 12))
+            for name in ("ghp", "gho", "ghu", "ghs", "ghr")
+        ),
+        (Finding.GITHUB_TOKEN, ("github", "_pat_", "a7" * 11, "_", "A2b" * 19, "xy")),
+        *(
+            (Finding.SLACK_TOKEN, ("xox", kind, "-", "01234", "-", "Abc123" * 4))
+            for kind in "abprs"
+        ),
+        (Finding.STRIPE_KEY, ("sk", "_live_", "Ab3" * 8)),
+        (Finding.STRIPE_KEY, ("rk", "_live_", "Ab3" * 8)),
+        (Finding.BASIC_AUTH, ("authorization", ": bAsIc ", basic_credentials())),
+    ],
+)
+def test_detects_credentials_in_prose(
+    finding: Finding, fragments: tuple[str, ...]
+) -> None:
+    credential = "".join(fragments)
+    result = scan(f"Use ({credential}) for the demo.", GuardPolicy())
+    assert result.blocked == {finding}
+
+
+@pytest.mark.parametrize(
+    "fragments",
+    [
+        ("sk", "-", "a" * 19),
+        ("sk", "-proj", "-", "a" * 19),
+        ("ghp", "_", "a" * 35),
+        ("github", "_pat_", "a" * 22, "_", "a" * 58),
+        ("xox", "b", "-", "short"),
+        ("sk", "_live_", "a" * 23),
+        ("Authorization", ": Basic ", "plain"),
+    ],
+)
+def test_ignores_similar_prose(fragments: tuple[str, ...]) -> None:
+    prose = f"Use ({''.join(fragments)}) for the demo."
+    result = scan(prose, GuardPolicy())
+    assert not result.findings
+    assert result.text == prose
 
 
 def test_luhn_and_plain_text() -> None:
@@ -83,6 +145,14 @@ def test_blocks_overlapping_credential_even_if_one_type_is_redacted() -> None:
     result = scan(auth, GuardPolicy(bearer_token="redact"))
     assert result.blocked == {Finding.JWT}
     assert result.findings == {Finding.BEARER_TOKEN: 1, Finding.JWT: 1}
+
+
+def test_overlapping_redaction_uses_longest_match_label() -> None:
+    email = "@".join(("sample-user", "mail.example.com"))
+    auth = " ".join(("Bearer", email))
+    result = scan(f"Before {auth} after", GuardPolicy(bearer_token="redact"))
+    assert result.text == "Before [REDACTED:email] after"
+    assert result.findings == {Finding.BEARER_TOKEN: 1, Finding.EMAIL: 1}
 
 
 def test_pem_header_without_footer_redacts_remaining_text() -> None:

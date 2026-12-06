@@ -30,6 +30,8 @@ breaker:
   cooldown_seconds: 30
 
 cheap_after_fraction: "0.8"
+max_request_bytes: 1048576
+max_upstream_response_bytes: 8388608
 budget_db: data/budget.sqlite3
 audit_log: data/audit.jsonl
 
@@ -38,6 +40,11 @@ guard:
   cloud_access_key: block
   jwt: block
   bearer_token: block
+  basic_auth: block
+  openai_key: block
+  github_token: block
+  slack_token: block
+  stripe_key: block
   connection_string: block
   high_entropy_assignment: block
   email: redact

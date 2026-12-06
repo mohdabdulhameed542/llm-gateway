@@ -1,6 +1,7 @@
 import os
 import re
 from decimal import Decimal
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated, Self
 
@@ -15,6 +16,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from .guard import GuardPolicy
 
@@ -48,13 +50,31 @@ class UpstreamConfig(Settings):
 
     @field_validator("base_url")
     @classmethod
-    def validate_origin(cls, url: AnyHttpUrl) -> AnyHttpUrl:
-        if (url.path not in (None, "/")) or any(
+    def validate_base_url(cls, url: AnyHttpUrl) -> AnyHttpUrl:
+        if any(
             part is not None
             for part in (url.username, url.password, url.query, url.fragment)
         ):
-            raise ValueError("base_url must be an HTTP origin")
+            raise PydanticCustomError(
+                "upstream_base_url",
+                "upstream base_url cannot contain credentials, a query, or a fragment",
+            )
+        if url.scheme != "https" and not _is_loopback(url.host or ""):
+            raise PydanticCustomError(
+                "upstream_https_required",
+                "upstream base_url must use HTTPS unless the host is loopback",
+            )
         return url
+
+
+def _is_loopback(host: str) -> bool:
+    if host in ("localhost", "[::1]"):
+        return True
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return False
+    return address.version == 4 and address.is_loopback
 
 
 class BreakerConfig(Settings):
@@ -69,6 +89,8 @@ class Config(Settings):
     breaker: BreakerConfig = Field(default_factory=BreakerConfig)
     cheap_after_fraction: Decimal = Field(default=Decimal("0.8"), ge=0, le=1)
     guard: GuardPolicy = Field(default_factory=GuardPolicy)
+    max_request_bytes: int = Field(default=1024**2, gt=0, strict=True)
+    max_upstream_response_bytes: int = Field(default=8 * 1024**2, gt=0, strict=True)
     budget_db: Path = Path("data/budget.sqlite3")
     audit_log: Path = Path("data/audit.jsonl")
 
@@ -97,7 +119,14 @@ def load_config(path: Path) -> Config:
         return Config.model_validate(data)
     except ValidationError as error:
         problems = ", ".join(
-            sorted({item["type"] for item in error.errors(include_input=False)})
+            sorted(
+                {
+                    item["msg"]
+                    if item["type"] in {"upstream_base_url", "upstream_https_required"}
+                    else item["type"]
+                    for item in error.errors(include_input=False)
+                }
+            )
         )
         raise ConfigurationError(f"Invalid configuration ({problems}).") from None
     except (OSError, ValueError, yaml.YAMLError):

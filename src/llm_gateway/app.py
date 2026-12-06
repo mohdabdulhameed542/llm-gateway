@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from time import monotonic
@@ -51,7 +52,25 @@ class ChatRequest(RequestModel):
     model: str = Field(min_length=1)
     messages: list[Message] = Field(min_length=1)
     max_tokens: int | None = Field(default=None, gt=0, le=2**31 - 1)
+    max_completion_tokens: int | None = Field(default=None, gt=0, le=2**31 - 1)
     temperature: float | None = Field(default=None, ge=0, le=2, allow_inf_nan=False)
+    top_p: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    stop: (
+        Annotated[str, Field(min_length=1)]
+        | Annotated[
+            list[Annotated[str, Field(min_length=1)]], Field(min_length=1, max_length=4)
+        ]
+        | None
+    ) = None
+    n: int | None = Field(default=None, ge=1, le=128)
+    user: str | None = Field(default=None, min_length=1)
+    presence_penalty: float | None = Field(
+        default=None, ge=-2, le=2, allow_inf_nan=False
+    )
+    frequency_penalty: float | None = Field(
+        default=None, ge=-2, le=2, allow_inf_nan=False
+    )
+    seed: int | None = Field(default=None, ge=-(2**63), le=2**63 - 1)
     stream: bool = False
 
 
@@ -66,11 +85,13 @@ def _error(
 
 
 class Gateway:
-    def __init__(self, config: Config, router: Router) -> None:
+    def __init__(
+        self, config: Config, router: Router, budget: BudgetStore, audit: AuditLog
+    ) -> None:
         self.config = config
         self.router = router
-        self.budget = BudgetStore(config.budget_db)
-        self.audit = AuditLog(config.audit_log)
+        self.budget = budget
+        self.audit = audit
         self.clients = [
             (bytes.fromhex(client.key_sha256), client) for client in config.clients
         ]
@@ -93,8 +114,22 @@ class Gateway:
     async def chat(
         self, request: Request, client: ClientConfig, event: AuditEvent
     ) -> Response:
+        limit = self.config.max_request_bytes
+        max_length = str(limit)
+        length = request.headers.get("content-length", "").lstrip("0")
+        if (
+            length.isascii()
+            and length.isdecimal()
+            and (len(length), length) > (len(max_length), max_length)
+        ):
+            return _error(413, "Chat request is too large.")
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > limit:
+                return _error(413, "Chat request is too large.")
+            body.extend(chunk)
         try:
-            chat = ChatRequest.model_validate_json(await request.body())
+            chat = ChatRequest.model_validate_json(body)
         except ValidationError:
             return _error(400, "Invalid chat request.")
         if chat.model in self.config.routes:
@@ -105,22 +140,36 @@ class Gateway:
             return _error(404, "Unknown route.")
 
         blocked: set[Finding] = set()
+
+        def checked(text: str) -> str:
+            result = scan(text, self.config.guard)
+            blocked.update(result.blocked)
+            event.guard_findings.update(result.findings)
+            return result.text
+
         prompt_chars = 0
         for message in chat.messages:
             original = message.text()
-            result = scan(original, self.config.guard)
-            blocked.update(result.blocked)
-            event.guard_findings.update(result.findings)
-            if result.text != original:
-                message.replace_text(result.text)
-            prompt_chars += len(result.text)
+            text = checked(original)
+            if text != original:
+                message.replace_text(text)
+            prompt_chars += len(text)
+        if chat.user is not None:
+            chat.user = checked(chat.user)
+        if isinstance(chat.stop, str):
+            chat.stop = checked(chat.stop)
+        elif chat.stop is not None:
+            chat.stop = [checked(value) for value in chat.stop]
         if blocked:
             return _error(422, "Request blocked by the egress guard.", findings=blocked)
 
-        estimate = Usage(estimate_tokens(prompt_chars), chat.max_tokens or 256)
+        output_tokens = (chat.max_completion_tokens or chat.max_tokens or 256) * (
+            chat.n or 1
+        )
+        estimate = Usage(estimate_tokens(prompt_chars), output_tokens)
         async with self.client_locks[client.name]:
             month = utc_month()
-            spent = self.budget.spent(client.name, month)
+            spent = await asyncio.to_thread(self.budget.spent, client.name, month)
             if spent >= client.monthly_budget_usd:
                 return _error(402, "Monthly budget exhausted.")
             prefer_cheaper = (
@@ -142,7 +191,15 @@ class Gateway:
             cost = usage.cost(self.config.upstreams[chosen])
             event.usage = usage
             event.cost_usd = float(cost)
-            self.budget.charge(client.name, month, cost)
+            charge = asyncio.create_task(
+                asyncio.to_thread(self.budget.charge, client.name, month, cost)
+            )
+            try:
+                await asyncio.shield(charge)
+            except asyncio.CancelledError:
+                # Keep the budget lock until the write in the worker has finished.
+                await charge
+                raise
 
         data["model"] = event.route
         return Response(
@@ -184,7 +241,14 @@ def _authenticated(
             response.headers["x-request-id"] = event.request_id
             return response
         finally:
-            gateway.audit.append(event)
+            try:
+                await asyncio.to_thread(gateway.audit.append, event)
+            except Exception as error:
+                print(
+                    f"Audit write failed for request {event.request_id} "
+                    f"({type(error).__name__}).",
+                    file=sys.stderr,
+                )
 
     return handle
 
@@ -202,11 +266,13 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
         keys = load_keys(config)
+        budget = await asyncio.to_thread(BudgetStore, config.budget_db)
+        audit = await asyncio.to_thread(AuditLog, config.audit_log)
         async with httpx.AsyncClient(
             transport=transport, timeout=None, trust_env=False, follow_redirects=False
         ) as client:
             app.state.gateway = Gateway(
-                config, Router(config, client, keys, breaker_clock)
+                config, Router(config, client, keys, breaker_clock), budget, audit
             )
             yield
 

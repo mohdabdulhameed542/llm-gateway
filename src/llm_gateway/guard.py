@@ -13,6 +13,11 @@ class Finding(StrEnum):
     CLOUD_ACCESS_KEY = "cloud_access_key"
     JWT = "jwt"
     BEARER_TOKEN = "bearer_token"
+    BASIC_AUTH = "basic_auth"
+    OPENAI_KEY = "openai_key"
+    GITHUB_TOKEN = "github_token"
+    SLACK_TOKEN = "slack_token"
+    STRIPE_KEY = "stripe_key"
     CONNECTION_STRING = "connection_string"
     HIGH_ENTROPY_ASSIGNMENT = "high_entropy_assignment"
     EMAIL = "email"
@@ -29,6 +34,11 @@ class GuardPolicy(BaseModel):
     cloud_access_key: Action = "block"
     jwt: Action = "block"
     bearer_token: Action = "block"
+    basic_auth: Action = "block"
+    openai_key: Action = "block"
+    github_token: Action = "block"
+    slack_token: Action = "block"
+    stripe_key: Action = "block"
     connection_string: Action = "block"
     high_entropy_assignment: Action = "block"
     email: Action = "redact"
@@ -50,6 +60,22 @@ _PATTERNS = {
     Finding.BEARER_TOKEN: re.compile(
         r"\bBearer[ \t]+[A-Za-z0-9._~+/-]{8,}=*", re.IGNORECASE
     ),
+    Finding.BASIC_AUTH: re.compile(
+        r"\bAuthorization[ \t]*:[ \t]*Basic[ \t]+(?=[A-Za-z0-9+/])"
+        r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?"
+        r"(?![\w+/=])",
+        re.IGNORECASE,
+    ),
+    Finding.OPENAI_KEY: re.compile(
+        r"(?<![\w-])sk-(?:proj-|(?!proj-))[A-Za-z0-9_-]{20,}(?![\w-])"
+    ),
+    Finding.GITHUB_TOKEN: re.compile(
+        r"\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59})\b"
+    ),
+    Finding.SLACK_TOKEN: re.compile(
+        r"(?<![\w-])xox[abprs]-[A-Za-z0-9-]{9,}[A-Za-z0-9](?![\w-])"
+    ),
+    Finding.STRIPE_KEY: re.compile(r"\b[rs]k_live_[A-Za-z0-9]{24,}\b"),
     Finding.CONNECTION_STRING: re.compile(
         r"""\b[a-z][a-z0-9+.-]*://[^:\s/@]+:[^\s/@]+@[^\s"'<>]+"""
         r"""|(?:^|[;\n])[ \t]*(?:pwd|password)[ \t]*=[ \t]*"""
@@ -130,14 +156,21 @@ def scan(text: str, policy: GuardPolicy) -> Scan:
         return Scan(text, counts, blocked)
 
     redactions: list[_Match] = []
+    longest_length = 0
     for match_span in sorted(matches, key=lambda item: (item.start, -item.end)):
+        length = match_span.end - match_span.start
         if redactions and match_span.start < redactions[-1].end:
             previous = redactions[-1]
-            redactions[-1] = _Match(
-                previous.start, max(previous.end, match_span.end), previous.finding
+            finding = (
+                match_span.finding if length > longest_length else previous.finding
             )
+            redactions[-1] = _Match(
+                previous.start, max(previous.end, match_span.end), finding
+            )
+            longest_length = max(length, longest_length)
         else:
             redactions.append(match_span)
+            longest_length = length
 
     parts: list[str] = []
     cursor = 0

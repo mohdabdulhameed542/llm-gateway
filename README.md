@@ -1,6 +1,6 @@
 # LLM Gateway
 
-llm-gateway gives internal callers one OpenAI-compatible endpoint for chat completions. It checks outbound message text, routes requests by task and budget, and records an audit trail for model usage.
+llm-gateway gives internal callers a text-only subset of the OpenAI Chat Completions API. It checks outbound text, routes requests by task and budget, and records model usage.
 
 ## Quickstart
 
@@ -43,6 +43,34 @@ curl --fail-with-body http://localhost:8000/v1/chat/completions \
 
 Stop the server with `kill "$gateway_pid"`.
 
+## Chat request fields
+
+`POST /v1/chat/completions` accepts these fields.
+
+| Field | Accepted value |
+| --- | --- |
+| `model` | Required route name. |
+| `messages` | Required nonempty array. Each message has `role` (`developer`, `system`, `user`, or `assistant`) and `content` (a string or a nonempty array of `{"type":"text","text":"…"}` parts). |
+| `max_tokens`, `max_completion_tokens` | Integers from 1 to 2,147,483,647. |
+| `temperature` | Number from 0 to 2. |
+| `top_p` | Number from 0 to 1. |
+| `stop` | Nonempty string or an array of one to four nonempty strings. |
+| `n` | Integer from 1 to 128. |
+| `user` | Nonempty string. |
+| `presence_penalty`, `frequency_penalty` | Numbers from −2 to 2. |
+| `seed` | Signed 64-bit integer. |
+| `stream` | `false` or omitted. |
+
+The optional fields from `max_tokens` through `seed` accept `null` as omission. Unknown fields return HTTP 400, including fields inside messages and text parts. Tool calls, tool-role messages, streaming, and media are unsupported.
+
+## Upstream URLs and size limits
+
+Upstream `base_url` values require HTTPS. HTTP is allowed for `localhost`, IPv4 addresses in `127.0.0.0/8`, and IPv6 `::1`.
+
+An optional path can precede the chat endpoint. The gateway ignores trailing slashes and appends `/chat/completions` if the base path ends in `/v1`. Otherwise it appends `/v1/chat/completions`. Both `https://example.com/openai` and `https://example.com/openai/v1` send chat requests to `https://example.com/openai/v1/chat/completions`.
+
+`max_request_bytes` defaults to 1 MiB. Chat requests above the limit return HTTP 413. `max_upstream_response_bytes` defaults to 8 MiB. Upstream completion bodies above the limit return HTTP 502.
+
 ## Requirements and permissions
 
 - Python 3.12. Docker is optional for local use.
@@ -61,7 +89,7 @@ See [the design notes](docs/design.md) for the threat model and cost accounting 
 
 ## Limitations
 
-- Chat accepts text strings or arrays of text parts. Streaming, media, and tool calls are outside the supported request shape.
 - Pattern detection can miss secrets split across messages, encoded values, unfamiliar formats, and personal data outside the configured patterns. Ordinary text can also match a detector.
+- Each client can have one in-flight upstream chat request at a time. The gateway holds the per-client budget lock from the spend check through the upstream call and charge.
 - Run one gateway process. Circuit state and per-client request locks live in memory.
 - Budget checks use recorded spend. A completion can cross the cap, after which later requests receive HTTP 402.
