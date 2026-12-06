@@ -6,7 +6,7 @@ The gateway provides one place to enforce request checks and record model usage.
 
 ## Egress guard
 
-The guard checks message text, `user`, and each `stop` sequence before attempting an upstream. It detects private key PEM headers, cloud access keys, JWTs, bearer and Basic authorization values, OpenAI keys, GitHub and Slack tokens, Stripe live keys, password-bearing connection strings, high-entropy assignment values, email addresses, and plausible payment card numbers using the Luhn checksum. Text parts are scanned together within each message. A redacted text-part message is sent as one text part.
+The guard checks message text, `user`, `safety_identifier`, and each `stop` sequence before attempting an upstream. It detects private key PEM headers, cloud access keys, JWTs, bearer and Basic authorization values, OpenAI keys, GitHub and Slack tokens, Stripe live keys, password-bearing connection strings, high-entropy assignment values, email addresses, and plausible payment card numbers using the Luhn checksum. Text parts are scanned together within each message. A redacted text-part message is sent as one text part.
 
 Each finding type can block or redact. If any type blocks, the gateway returns HTTP 422 with the blocked finding types. Redaction replaces overlapping matches with a single placeholder labeled with the longest match's finding type.
 

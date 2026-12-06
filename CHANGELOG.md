@@ -1,7 +1,5 @@
 # Changelog
 
-This file follows the Keep a Changelog format.
-
 ## [0.1.0] - 2026-12-06
 
 ### Added
@@ -17,7 +15,7 @@ This file follows the Keep a Changelog format.
 ### Changed
 
 - Non-loopback upstreams must use HTTPS. Upstream error statuses are recorded, and upstream 4xx responses map to 400, 429, or 502.
-- Upstream 401, 403, and 404 responses count toward circuit breaker failures.
+- Circuit breakers also count 401, 403, and 404 responses as failures.
 - SQLite and audit I/O run off the event loop; a failed audit write goes to stderr and the chat response still returns.
 - The container binds to all interfaces so a published port reaches it.
 

@@ -62,7 +62,7 @@ Stop the server with `kill "$gateway_pid"`.
 | `seed` | Signed 64-bit integer. |
 | `stream` | `false` or omitted. |
 
-OpenAI [deprecates `user`](https://developers.openai.com/api/reference/resources/chat) in favor of `safety_identifier` and `prompt_cache_key`, and `max_tokens` in favor of `max_completion_tokens`. Newer models reject an explicit `n`, even `n=1`. The gateway forwards these fields as given, so pick values the upstream model accepts.
+OpenAI [deprecates `user`](https://developers.openai.com/api/reference/resources/chat) in favor of `safety_identifier` and `prompt_cache_key`, and `max_tokens` in favor of `max_completion_tokens`. Some models reject `n`; check the model's page before sending it. The guard scans `user` and `safety_identifier` like message text, then the gateway forwards every field as given, so pick values the upstream model accepts.
 
 The optional fields from `max_tokens` through `seed` accept `null` as omission. Unknown fields return HTTP 400, including fields inside messages and text parts. Tool calls, tool-role messages, streaming, and media are unsupported.
 
