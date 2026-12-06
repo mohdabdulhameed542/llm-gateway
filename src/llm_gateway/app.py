@@ -64,6 +64,7 @@ class ChatRequest(RequestModel):
     ) = None
     n: int | None = Field(default=None, ge=1, le=128)
     user: str | None = Field(default=None, min_length=1)
+    safety_identifier: str | None = Field(default=None, min_length=1, max_length=128)
     presence_penalty: float | None = Field(
         default=None, ge=-2, le=2, allow_inf_nan=False
     )
@@ -156,6 +157,8 @@ class Gateway:
             prompt_chars += len(text)
         if chat.user is not None:
             chat.user = checked(chat.user)
+        if chat.safety_identifier is not None:
+            chat.safety_identifier = checked(chat.safety_identifier)
         if isinstance(chat.stop, str):
             chat.stop = checked(chat.stop)
         elif chat.stop is not None:

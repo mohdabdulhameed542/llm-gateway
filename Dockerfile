@@ -16,4 +16,4 @@ RUN pip install --no-cache-dir --no-deps . \
 USER 10001:10001
 EXPOSE 8000
 ENTRYPOINT ["python", "-m", "llm_gateway"]
-CMD ["--config", "/config/gateway.yaml", "--host", ""]
+CMD ["--config", "/config/gateway.yaml", "--host", "0.0.0.0"]

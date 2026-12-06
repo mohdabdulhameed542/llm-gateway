@@ -57,9 +57,12 @@ Stop the server with `kill "$gateway_pid"`.
 | `stop` | Nonempty string or an array of one to four nonempty strings. |
 | `n` | Integer from 1 to 128. |
 | `user` | Nonempty string. |
+| `safety_identifier` | Nonempty string of at most 128 characters. |
 | `presence_penalty`, `frequency_penalty` | Numbers from −2 to 2. |
 | `seed` | Signed 64-bit integer. |
 | `stream` | `false` or omitted. |
+
+OpenAI [deprecates `user`](https://developers.openai.com/api/reference/resources/chat) in favor of `safety_identifier` and `prompt_cache_key`, and `max_tokens` in favor of `max_completion_tokens`. Newer models reject an explicit `n`, even `n=1`. The gateway forwards these fields as given, so pick values the upstream model accepts.
 
 The optional fields from `max_tokens` through `seed` accept `null` as omission. Unknown fields return HTTP 400, including fields inside messages and text parts. Tool calls, tool-role messages, streaming, and media are unsupported.
 
@@ -76,13 +79,17 @@ An optional path can precede the chat endpoint. The gateway ignores trailing sla
 - Python 3.12. Docker is optional for local use.
 - The gateway process needs read access to its config and write access to the SQLite and audit directories. Only trusted operators should be able to change the config and state files.
 - Live requests require an account or tenant at each configured upstream, authority to invoke the listed models, and outbound HTTPS access to those endpoints. The local gateway and test suite require no cloud account. Client keys grant access to chat and model listing through the gateway.
-- The container runs as UID and GID 10001. Mount the config read-only at `/config/gateway.yaml`, pass the upstream key environment variables at runtime, and mount a writable volume at `/app/data` to persist spend and audit records. Build with `docker build -t llm-gateway .`.
+- The container runs as UID and GID 10001. Mount the config read-only at `/config/gateway.yaml`, pass the upstream key environment variables at runtime, and mount a writable volume at `/app/data` to persist spend and audit records. Build with `docker build -t llm-gateway .`. The container listens on all interfaces inside the container, so publish the port on loopback only unless a proxy in front handles access.
+
+```bash
+docker run --rm -p 127.0.0.1:8000:8000   -v "$PWD/gateway.yaml:/config/gateway.yaml:ro"   -v llm-gateway-data:/app/data   -e UPSTREAM_SMALL_KEY -e UPSTREAM_LARGE_KEY   llm-gateway
+```
 
 ## Design
 
 - `GET /healthz` checks gateway liveness. `GET /v1/models` lists the configured route names.
 - `POST /v1/chat/completions` takes a route name in `model`. It returns the upstream JSON with the route name in `model` and the chosen upstream in `x-gateway-upstream`.
-- Requests above the configured budget fraction favor the lowest estimated cost. Timeouts, connection failures, rate limits, and server errors trigger fallback. A circuit breaker pauses failing upstreams.
+- When a client's recorded monthly spend exceeds `cheap_after_fraction` of its budget, routing favors the lowest estimated cost. Timeouts, connection failures, rate limits, and server errors trigger fallback. A circuit breaker pauses failing upstreams.
 - Credential findings block requests by default. Email and valid payment card matches are redacted. The audit log records finding types and counts.
 
 See [the design notes](docs/design.md) for the threat model and cost accounting details.

@@ -234,6 +234,7 @@ async def test_optional_chat_fields_are_forwarded(
         "stop": stop,
         "n": 128,
         "user": "client-42",
+        "safety_identifier": "hashed-client-42",
         "max_completion_tokens": 42,
         "presence_penalty": -2,
         "frequency_penalty": 2,
@@ -260,6 +261,8 @@ async def test_optional_chat_fields_are_forwarded(
         ("n", 129),
         ("user", 42),
         ("user", ""),
+        ("safety_identifier", ""),
+        ("safety_identifier", "x" * 129),
         ("max_completion_tokens", 1.5),
         ("max_completion_tokens", 0),
         ("max_completion_tokens", 2**31),
@@ -286,7 +289,7 @@ async def test_invalid_chat_fields_return_400(
     assert not scenario.requests
 
 
-@pytest.mark.parametrize("field", ["user", "stop"])
+@pytest.mark.parametrize("field", ["user", "safety_identifier", "stop"])
 async def test_guard_checks_optional_text_fields(
     scenario: Scenario, field: str
 ) -> None:
