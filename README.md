@@ -43,6 +43,31 @@ curl --fail-with-body http://localhost:8000/v1/chat/completions \
 
 Stop the server with `kill "$gateway_pid"`.
 
+## Try it without a provider
+
+`examples/stub_upstream.py` is a local stand-in for an upstream. It answers chat requests with a fixed reply and prints the message text it receives. Stop any gateway from the quickstart first, since both use port 8000.
+
+In `examples/stub-gateway.yaml`, set the client's `key_sha256` to the digest of your `GATEWAY_KEY` (see the quickstart). Then, from the repository root with the virtual environment active, start the stub and the gateway.
+
+```bash
+python examples/stub_upstream.py &
+stub_pid=$!
+export UPSTREAM_SMALL_KEY=stub-small-key UPSTREAM_LARGE_KEY=stub-large-key
+python -m llm_gateway --config examples/stub-gateway.yaml &
+gateway_pid=$!
+```
+
+Send one request that contains an email address.
+
+```bash
+curl --fail-with-body http://localhost:8000/v1/chat/completions \
+  -H "Authorization: Bearer $GATEWAY_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"quick","messages":[{"role":"user","content":"Email jane@example.com about the schedule."}],"max_tokens":128}'
+```
+
+The stub prints `[user] Email [REDACTED:email] about the schedule.`, and the audit log (`data/audit.jsonl`) gains one record for the request. Stop both processes with `kill "$gateway_pid" "$stub_pid"`.
+
 ## Chat request fields
 
 `POST /v1/chat/completions` accepts these fields.

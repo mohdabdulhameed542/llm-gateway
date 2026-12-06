@@ -2,11 +2,11 @@
 
 ## Report circuit state in a readiness endpoint
 
-Operators cannot tell when a route has no upstream able to take a request. Add an authenticated readiness endpoint that marks a route ready while at least one of its upstreams has a closed or half-open circuit.
+Operators cannot tell when a route has no upstream able to take a request. Add an authenticated readiness endpoint that marks a route ready while at least one of its upstreams can take a request (closed circuit, or half-open with its single probe not yet in flight). It reports the route not ready when every candidate upstream's circuit is open or its single half-open probe is in flight.
 
 Labels: `good first issue`, `enhancement`
 
-Done when tests cover three cases: every circuit open (not ready), one open and one closed (ready), and the all-open route after a successful probe (ready).
+Done when tests cover four cases: every circuit open (not ready), one open and one closed (ready), the all-open route after a successful probe (ready), and every candidate upstream either open or with its single half-open probe in flight (not ready).
 
 While the single half-open probe is in flight, a second request to that upstream is not admitted; a test covers this state.
 
