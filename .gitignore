@@ -17,3 +17,6 @@ htmlcov/
 .idea/
 Thumbs.db
 .DS_Store
+
+# Runtime state written by the gateway
+data/
