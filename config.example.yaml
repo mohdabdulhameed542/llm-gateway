@@ -1,0 +1,44 @@
+clients:
+  - name: local-tool
+    # Replace this placeholder with the SHA-256 digest of the gateway key.
+    key_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    monthly_budget_usd: 10
+
+upstreams:
+  small:
+    base_url: https://small.example.com
+    key_env: UPSTREAM_SMALL_KEY
+    model: example-small-1
+    input_usd_per_million: "0.20"
+    output_usd_per_million: "0.80"
+    timeout: 15
+  large:
+    base_url: https://large.example.com
+    key_env: UPSTREAM_LARGE_KEY
+    model: example-large-1
+    input_usd_per_million: "1.00"
+    output_usd_per_million: "4.00"
+    timeout: 30
+
+routes:
+  quick: [small, large]
+  code: [large, small]
+  long-context: [large]
+
+breaker:
+  failures: 3
+  cooldown_seconds: 30
+
+cheap_after_fraction: "0.8"
+budget_db: data/budget.sqlite3
+audit_log: data/audit.jsonl
+
+guard:
+  private_key: block  # pragma: allowlist secret
+  cloud_access_key: block
+  jwt: block
+  bearer_token: block
+  connection_string: block
+  high_entropy_assignment: block
+  email: redact
+  card_number: redact

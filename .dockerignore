@@ -1,0 +1,10 @@
+*
+!Dockerfile
+!README.md
+!pyproject.toml
+!requirements.txt
+!src/
+src/*
+!src/llm_gateway/
+src/llm_gateway/*
+!src/llm_gateway/*.py
